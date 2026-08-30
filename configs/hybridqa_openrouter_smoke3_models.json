@@ -13,10 +13,10 @@
       "graphrag_index_model": "qwen/qwen-2.5-7b-instruct"
     },
     "parallelism": {
-      "embedding_concurrent_requests": 1,
-      "retrieval_concurrent_requests": 1,
-      "evaluation_concurrent_requests": 1,
-      "graphrag_concurrent_requests": 1
+      "embedding_concurrent_requests": 4,
+      "retrieval_concurrent_requests": 4,
+      "evaluation_concurrent_requests": 4,
+      "graphrag_concurrent_requests": 4
     },
     "dataset": {
       "type": "hybridqa",

@@ -120,6 +120,16 @@ def _apply_graphrag_config(graphrag: dict[str, Any]) -> None:
             graphrag.get("max_context_tokens"),
             cfg.GRAPHRAG_LOCAL_MAX_CONTEXT_TOKENS,
         )
+    if graphrag.get("chunk_size") is not None:
+        cfg.GRAPHRAG_CHUNK_SIZE = _positive_int(
+            graphrag.get("chunk_size"),
+            cfg.GRAPHRAG_CHUNK_SIZE,
+        )
+    if graphrag.get("chunk_overlap") is not None:
+        cfg.GRAPHRAG_CHUNK_OVERLAP = _positive_int(
+            graphrag.get("chunk_overlap"),
+            cfg.GRAPHRAG_CHUNK_OVERLAP,
+        )
 
 
 def _is_loopback_url(url: str) -> bool:
@@ -266,6 +276,7 @@ def run_standard_benchmark(config: dict[str, Any]) -> dict[str, Any]:
             force_rebuild=bool(graphrag_config.get("force_rebuild", False)),
             index_method=graphrag_config.get("index_method", "standard"),
             extract_graph_max_gleanings=int(graphrag_config.get("extract_graph_max_gleanings", 0)),
+            use_query_cache=bool(graphrag_config.get("use_query_cache", True)),
         )
         try:
             graphrag.build(index_units if graphrag_config.get("use_chunked_units", True) else dataset.documents)

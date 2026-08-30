@@ -1,0 +1,217 @@
+{
+  "output_path": "results/experiments/hybridqa_openrouter_200q_ablation/matrix_summary.json",
+  "report_path": "results/experiments/hybridqa_openrouter_200q_ablation/model_comparison_report.md",
+  "defaults": {
+    "models": {
+      "backend": "local_openai",
+      "base_url": "https://openrouter.ai/api/v1",
+      "api_key_env": "OPENROUTER_API_KEY",
+      "auto_download": false
+    },
+    "parallelism": {
+      "llm_concurrent_requests": 8,
+      "embedding_concurrent_requests": 8,
+      "retrieval_concurrent_requests": 8,
+      "evaluation_concurrent_requests": 8,
+      "graphrag_concurrent_requests": 8
+    },
+    "dataset": {
+      "type": "hybridqa",
+      "split": "dev",
+      "limit": 200,
+      "max_passages": null,
+      "prefer_raw": true,
+      "auto_download": false
+    },
+    "systems": [
+      "graphrag"
+    ],
+    "chunking": {
+      "strategy": "none",
+      "chunk_size": 900,
+      "chunk_overlap": 120
+    },
+    "graphrag": {
+      "query_method": "local",
+      "response_type": "shortest exact answer, as few words as possible",
+      "force_rebuild": false,
+      "use_chunked_units": true,
+      "index_method": "standard",
+      "extract_graph_max_gleanings": 0,
+      "max_context_tokens": 10000,
+      "chunk_size": 1200,
+      "chunk_overlap": 100,
+      "use_query_cache": true
+    }
+  },
+  "experiments": [
+    {
+      "id": "gptoss_index20b_generate120b",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/gptoss_index20b_generate120b",
+      "models": {
+        "generation_model": "openai/gpt-oss-120b",
+        "graphrag_index_model": "openai/gpt-oss-20b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/gpt_oss_20b/graphrag_workspace"
+      }
+    },
+    {
+      "id": "gptoss_index120b_generate20b",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/gptoss_index120b_generate20b",
+      "models": {
+        "generation_model": "openai/gpt-oss-20b",
+        "graphrag_index_model": "openai/gpt-oss-120b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/gpt_oss_120b/graphrag_workspace"
+      }
+    },
+    {
+      "id": "nemotron_index_nano_generate_super",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/nemotron_index_nano_generate_super",
+      "models": {
+        "generation_model": "nvidia/nemotron-3-super-120b-a12b",
+        "graphrag_index_model": "nvidia/nemotron-3-nano-30b-a3b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/nemotron_3_nano/graphrag_workspace"
+      }
+    },
+    {
+      "id": "nemotron_index_super_generate_nano",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/nemotron_index_super_generate_nano",
+      "models": {
+        "generation_model": "nvidia/nemotron-3-nano-30b-a3b",
+        "graphrag_index_model": "nvidia/nemotron-3-super-120b-a12b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/nemotron_3_super/graphrag_workspace"
+      }
+    },
+    {
+      "id": "gptoss20b_index_nemotronnano_generate",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/gptoss20b_index_nemotronnano_generate",
+      "models": {
+        "generation_model": "nvidia/nemotron-3-nano-30b-a3b",
+        "graphrag_index_model": "openai/gpt-oss-20b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/gpt_oss_20b/graphrag_workspace"
+      }
+    },
+    {
+      "id": "gptoss20b_index_nemotronsuper_generate",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/gptoss20b_index_nemotronsuper_generate",
+      "models": {
+        "generation_model": "nvidia/nemotron-3-super-120b-a12b",
+        "graphrag_index_model": "openai/gpt-oss-20b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/gpt_oss_20b/graphrag_workspace"
+      }
+    },
+    {
+      "id": "gptoss120b_index_nemotronnano_generate",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/gptoss120b_index_nemotronnano_generate",
+      "models": {
+        "generation_model": "nvidia/nemotron-3-nano-30b-a3b",
+        "graphrag_index_model": "openai/gpt-oss-120b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/gpt_oss_120b/graphrag_workspace"
+      }
+    },
+    {
+      "id": "gptoss120b_index_nemotronsuper_generate",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/gptoss120b_index_nemotronsuper_generate",
+      "models": {
+        "generation_model": "nvidia/nemotron-3-super-120b-a12b",
+        "graphrag_index_model": "openai/gpt-oss-120b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/gpt_oss_120b/graphrag_workspace"
+      }
+    },
+    {
+      "id": "nemotronnano_index_gptoss20b_generate",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/nemotronnano_index_gptoss20b_generate",
+      "models": {
+        "generation_model": "openai/gpt-oss-20b",
+        "graphrag_index_model": "nvidia/nemotron-3-nano-30b-a3b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/nemotron_3_nano/graphrag_workspace"
+      }
+    },
+    {
+      "id": "nemotronnano_index_gptoss120b_generate",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/nemotronnano_index_gptoss120b_generate",
+      "models": {
+        "generation_model": "openai/gpt-oss-120b",
+        "graphrag_index_model": "nvidia/nemotron-3-nano-30b-a3b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/nemotron_3_nano/graphrag_workspace"
+      }
+    },
+    {
+      "id": "nemotronsuper_index_gptoss20b_generate",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/nemotronsuper_index_gptoss20b_generate",
+      "models": {
+        "generation_model": "openai/gpt-oss-20b",
+        "graphrag_index_model": "nvidia/nemotron-3-super-120b-a12b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/nemotron_3_super/graphrag_workspace"
+      }
+    },
+    {
+      "id": "nemotronsuper_index_gptoss120b_generate",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_ablation/nemotronsuper_index_gptoss120b_generate",
+      "models": {
+        "generation_model": "openai/gpt-oss-120b",
+        "graphrag_index_model": "nvidia/nemotron-3-super-120b-a12b",
+        "embedding_model": "openai/text-embedding-3-small",
+        "embedding_dimension": 1536
+      },
+      "graphrag": {
+        "workspace_dir": "results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/nemotron_3_super/graphrag_workspace"
+      }
+    }
+  ]
+}

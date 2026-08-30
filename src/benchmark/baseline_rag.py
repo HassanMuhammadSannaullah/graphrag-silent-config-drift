@@ -143,8 +143,6 @@ class StandardRagPipeline:
             raise ValueError("Standard industry baseline requires dense FAISS retrieval.")
         if not self.config.use_bm25:
             raise ValueError("Standard industry baseline requires BM25 lexical retrieval.")
-        if not self.config.use_reranker:
-            raise ValueError("Standard industry baseline requires cross-encoder reranking.")
 
         if self.config.use_dense:
             vectors: list[list[float]] = []

@@ -1,0 +1,104 @@
+{
+  "output_path": "results/experiments/hybridqa_openrouter_200q_qwen37_mistral_large_llama33/matrix_summary.json",
+  "report_path": "results/experiments/hybridqa_openrouter_200q_qwen37_mistral_large_llama33/model_comparison_report.md",
+  "defaults": {
+    "models": {
+      "backend": "local_openai",
+      "base_url": "https://openrouter.ai/api/v1",
+      "api_key_env": "OPENROUTER_API_KEY",
+      "auto_download": false,
+      "generation_model": "qwen/qwen3.7-plus",
+      "embedding_model": "openai/text-embedding-3-small",
+      "embedding_dimension": 1536,
+      "graphrag_index_model": "qwen/qwen3.7-plus"
+    },
+    "parallelism": {
+      "llm_concurrent_requests": 16,
+      "embedding_concurrent_requests": 16,
+      "retrieval_concurrent_requests": 16,
+      "evaluation_concurrent_requests": 16,
+      "graphrag_concurrent_requests": 16
+    },
+    "dataset": {
+      "type": "hybridqa",
+      "split": "dev",
+      "limit": 200,
+      "max_passages": 30,
+      "prefer_raw": true,
+      "auto_download": false
+    },
+    "systems": [
+      "baseline",
+      "graphrag"
+    ],
+    "chunking": {
+      "strategy": "none",
+      "chunk_size": 900,
+      "chunk_overlap": 120
+    },
+    "baseline": {
+      "top_k": 8,
+      "dense_top_k": 30,
+      "lexical_top_k": 30,
+      "fusion_k": 60,
+      "use_dense": true,
+      "use_bm25": true,
+      "use_reranker": true,
+      "reranker_model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+      "vector_backend": "faiss",
+      "max_context_chars": 40000,
+      "max_answer_tokens": 128
+    },
+    "graphrag": {
+      "query_method": "local",
+      "response_type": "shortest exact answer, as few words as possible",
+      "force_rebuild": false,
+      "use_chunked_units": true,
+      "index_method": "standard",
+      "extract_graph_max_gleanings": 0,
+      "max_context_tokens": 10000,
+      "chunk_size": 1200,
+      "chunk_overlap": 100,
+      "use_query_cache": true
+    }
+  },
+  "experiments": [
+    {
+      "id": "qwen3_7_plus_openrouter_200q",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_qwen37_mistral_large_llama33/qwen3_7_plus",
+      "models": {
+        "generation_model": "qwen/qwen3.7-plus",
+        "graphrag_index_model": "qwen/qwen3.7-plus"
+      }
+    },
+    {
+      "id": "mistral_large_3_2512_openrouter_200q",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_qwen37_mistral_large_llama33/mistral_large_3_2512",
+      "models": {
+        "generation_model": "mistralai/mistral-large-2512",
+        "graphrag_index_model": "mistralai/mistral-large-2512"
+      }
+    },
+    {
+      "id": "llama3_3_70b_free_openrouter_200q",
+      "enabled": false,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_qwen37_mistral_large_llama33/llama3_3_70b_free",
+      "_comment": "Free tier: ~200 req/day hard limit. 200 questions x 2 systems + GraphRAG indexing = 1400+ calls. NOT FEASIBLE on free tier without splitting across many days.",
+      "models": {
+        "generation_model": "meta-llama/llama-3.3-70b-instruct:free",
+        "graphrag_index_model": "meta-llama/llama-3.3-70b-instruct:free"
+      }
+    },
+    {
+      "id": "llama3_3_70b_paid_openrouter_200q",
+      "enabled": true,
+      "output_dir": "results/experiments/hybridqa_openrouter_200q_qwen37_mistral_large_llama33/llama3_3_70b_paid",
+      "models": {
+        "generation_model": "meta-llama/llama-3.3-70b-instruct",
+        "graphrag_index_model": "meta-llama/llama-3.3-70b-instruct"
+      }
+    }
+  ]
+}

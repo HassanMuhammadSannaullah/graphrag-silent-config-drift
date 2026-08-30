@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import shutil
 import time
@@ -55,6 +56,7 @@ class StandardGraphRagPipeline:
         force_rebuild: bool = False,
         index_method: str = "standard",
         extract_graph_max_gleanings: int = 0,
+        use_query_cache: bool = True,
     ):
         self.workspace_dir = workspace_dir
         self.api_key = api_key
@@ -63,7 +65,9 @@ class StandardGraphRagPipeline:
         self.force_rebuild = force_rebuild
         self.index_method = index_method
         self.extract_graph_max_gleanings = extract_graph_max_gleanings
+        self.use_query_cache = use_query_cache
         self._search_engine: Any | None = None
+        self._query_cache_dir = cfg.PROJECT_ROOT / "cache" / "graphrag_queries"
 
     def build(self, documents: list[BenchmarkDocument]) -> None:
         input_dir = self.workspace_dir / "input"
@@ -85,12 +89,21 @@ class StandardGraphRagPipeline:
         self._search_engine = asyncio.run(self._build_search_engine())
 
     async def _load_dataframes(self) -> tuple[Any, dict[str, Any]]:
+        import os
+
         from graphrag.config.load_config import load_config
         from graphrag.data_model.data_reader import DataReader
         from graphrag_storage import create_storage
         from graphrag_storage.tables.table_provider_factory import create_table_provider
 
-        config = load_config(root_dir=self.workspace_dir)
+        # load_config() os.chdir()s into workspace_dir as a side effect;
+        # restore the caller's cwd right after so it can't leak into another
+        # experiment's relative paths later in this same process.
+        original_cwd = Path.cwd()
+        try:
+            config = load_config(root_dir=self.workspace_dir)
+        finally:
+            os.chdir(original_cwd)
         storage_obj = create_storage(config.output_storage)
         table_provider = create_table_provider(config.table_provider, storage=storage_obj)
         reader = DataReader(table_provider)
@@ -232,13 +245,35 @@ class StandardGraphRagPipeline:
             self._search_engine = await self._build_search_engine()
         return await self._search_engine.search(question.question)
 
+    def _cache_key_path(self, question: BenchmarkQuestion) -> Path:
+        generation_model = cfg.LOCAL_GENERATION_MODEL if cfg.MODEL_BACKEND == "local_openai" else cfg.GENERATION_MODEL
+        cache_key = (
+            f"{self.workspace_dir.resolve()}"
+            f"::{self.query_method}"
+            f"::{self.response_type}"
+            f"::{cfg.GRAPHRAG_LOCAL_MAX_CONTEXT_TOKENS}"
+            f"::{generation_model}"
+            f"::{question.question}"
+        )
+        digest = hashlib.sha256(cache_key.encode("utf-8")).hexdigest()
+        return self._query_cache_dir / f"{digest}.json"
+
     async def _query_async(self, question: BenchmarkQuestion) -> SystemPrediction:
+        # --- cache read ---
+        if self.use_query_cache:
+            cache_file = self._cache_key_path(question)
+            if cache_file.exists():
+                try:
+                    return SystemPrediction.from_dict(json.loads(cache_file.read_text(encoding="utf-8")))
+                except Exception:
+                    pass  # corrupt entry — fall through to live query
+
         started = time.perf_counter()
         try:
             search_result = await self._search(question)
             answer = self._normalize_response(getattr(search_result, "response", ""))
             contexts = self._serialize_contexts(search_result)
-            return SystemPrediction(
+            result = SystemPrediction(
                 question_id=question.question_id,
                 system_name="standard_graphrag",
                 predicted_answer=answer,
@@ -252,7 +287,7 @@ class StandardGraphRagPipeline:
                 },
             )
         except Exception as exc:
-            return SystemPrediction(
+            result = SystemPrediction(
                 question_id=question.question_id,
                 system_name="standard_graphrag",
                 predicted_answer="ERROR",
@@ -261,6 +296,17 @@ class StandardGraphRagPipeline:
                 error=str(exc),
                 metadata={"workspace_dir": str(self.workspace_dir), "query_method": self.query_method},
             )
+
+        # --- cache write (only on success) ---
+        if self.use_query_cache and result.predicted_answer != "ERROR":
+            try:
+                cache_file = self._cache_key_path(question)
+                cache_file.parent.mkdir(parents=True, exist_ok=True)
+                cache_file.write_text(json.dumps(result.to_dict(), ensure_ascii=False), encoding="utf-8")
+            except Exception:
+                pass  # cache write failure is non-fatal
+
+        return result
 
     def query(self, question: BenchmarkQuestion) -> SystemPrediction:
         return asyncio.run(self._query_async(question))

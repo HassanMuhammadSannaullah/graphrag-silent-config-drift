@@ -24,6 +24,16 @@ _openai_clients: dict[str, OpenAI] = {}
 _openai_url_index = 0
 _openai_url_lock = Lock()
 
+# Model families whose OpenRouter/provider default is "thinking mode on" (e.g.
+# NVIDIA Nemotron 3's enable_thinking flag defaults to true). Matched as a
+# case-insensitive substring against the model id.
+REASONING_DEFAULT_ON_MARKERS = ("nemotron",)
+
+
+def needs_reasoning_disabled(model: str) -> bool:
+    lowered = model.lower()
+    return any(marker in lowered for marker in REASONING_DEFAULT_ON_MARKERS)
+
 
 def _cache_path(prefix: str, key: str) -> Path:
     digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:16]
@@ -127,13 +137,22 @@ def _generate_text_local(
     temperature: float,
     max_tokens: int,
     return_reasoning: bool = False,
+    reasoning_effort: str | None = None,
 ) -> str:
     client = _get_openai_client()
+    if reasoning_effort is not None:
+        # gpt-oss has no "disabled" state, only low/medium/high effort.
+        extra_body = {"reasoning": {"effort": reasoning_effort}}
+    elif needs_reasoning_disabled(model):
+        extra_body = {"reasoning": {"enabled": False}}
+    else:
+        extra_body = None
     response = client.chat.completions.create(
         model=model,
         temperature=temperature,
         max_tokens=max_tokens,
         messages=[{"role": "user", "content": prompt}],
+        extra_body=extra_body,
     )
     msg = response.choices[0].message
     content = msg.content or ""
@@ -150,17 +169,21 @@ def generate_text(
     temperature: float = 0.1,
     max_tokens: int = 512,
     use_cache: bool = True,
+    reasoning_effort: str | None = None,
 ) -> str:
     """Generate text with the configured backend, caching responses to disk."""
     active_model = _active_generation_model(model)
-    cache_key = f"{cfg.MODEL_BACKEND}::{active_model}::{temperature}::{max_tokens}::{prompt}"
+    # Only touch the cache key when reasoning_effort is actually set, so every
+    # pre-existing cached generation (which never passed this) still hits.
+    effort_suffix = f"::effort={reasoning_effort}" if reasoning_effort is not None else ""
+    cache_key = f"{cfg.MODEL_BACKEND}::{active_model}::{temperature}::{max_tokens}::{prompt}{effort_suffix}"
     cache_path = _cache_path("gen", cache_key)
 
     if use_cache and cache_path.exists():
         return json.loads(cache_path.read_text(encoding="utf-8"))["text"]
 
     if cfg.MODEL_BACKEND == "local_openai":
-        text = _generate_text_local(prompt, active_model, temperature, max_tokens)
+        text = _generate_text_local(prompt, active_model, temperature, max_tokens, reasoning_effort=reasoning_effort)
     else:
         text = _generate_text_gemini(prompt, active_model, temperature, max_tokens)
 

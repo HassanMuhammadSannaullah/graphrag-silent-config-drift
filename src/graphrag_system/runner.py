@@ -1,10 +1,12 @@
 """
 GraphRAG runner for the installed Microsoft GraphRAG CLI.
 """
+import os
 import subprocess
 from pathlib import Path
 
 from src.config import settings as cfg
+from src.utils.model_client import needs_reasoning_disabled
 from src.utils.runtime import resolve_graphrag_cli
 
 
@@ -110,6 +112,22 @@ def _active_api_base(api_base: str | None = None) -> str:
     return api_base or DEFAULT_API_BASE
 
 
+def _reasoning_call_args_yaml(model: str, indent: str = "    ") -> str:
+    """YAML snippet that disables reasoning via OpenRouter's unified `reasoning`
+    request field (https://openrouter.ai/docs/api/reference/parameters), for
+    models that default to thinking-mode-on. Sent as `extra_body` so LiteLLM
+    passes it through verbatim regardless of provider-specific param allowlists.
+    """
+    if not needs_reasoning_disabled(model):
+        return ""
+    return (
+        f"\n{indent}call_args:"
+        f"\n{indent}  extra_body:"
+        f"\n{indent}    reasoning:"
+        f"\n{indent}      enabled: false"
+    )
+
+
 def _settings_yaml(
     model_provider: str,
     model: str,
@@ -136,7 +154,7 @@ completion_models:
     auth_method: api_key
     api_key: ${{{api_key_env_var}}}{completion_api_base}
     retry:
-      type: exponential_backoff
+      type: exponential_backoff{_reasoning_call_args_yaml(model)}
 
   graph_index_completion_model:
     model_provider: {model_provider}
@@ -144,7 +162,7 @@ completion_models:
     auth_method: api_key
     api_key: ${{{api_key_env_var}}}{completion_api_base}
     retry:
-      type: exponential_backoff
+      type: exponential_backoff{_reasoning_call_args_yaml(indexing_model)}
 
 embedding_models:
   default_embedding_model:
@@ -152,6 +170,8 @@ embedding_models:
     model: {embedding_model}
     auth_method: api_key
     api_key: ${{{api_key_env_var}}}{embedding_api_base}
+    call_args:
+      encoding_format: float
     retry:
       type: exponential_backoff
 
@@ -211,7 +231,7 @@ extract_graph_nlp:
     extractor_type: regex_english
 
 cluster_graph:
-  max_cluster_size: 8
+  max_cluster_size: {cfg.GRAPHRAG_MAX_CLUSTER_SIZE}
 
 extract_claims:
   enabled: false
@@ -350,11 +370,19 @@ def has_graphrag_index(project_dir: Path) -> bool:
     if not all(path.exists() for path in required):
         return False
 
+    original_cwd = Path.cwd()
     try:
         from graphrag.config.load_config import load_config
         from graphrag.utils.api import get_embedding_store
 
-        config = load_config(root_dir=project_dir)
+        # load_config() has a side effect of os.chdir()-ing into project_dir;
+        # restore the caller's cwd afterward (even on error) so it can't leak
+        # into whatever runs next (e.g. a different experiment's relative
+        # paths later in this same process).
+        try:
+            config = load_config(root_dir=project_dir)
+        finally:
+            os.chdir(original_cwd)
         expected_size = int(config.vector_store.index_schema["entity_description"].vector_size)
         embedding_store = get_embedding_store(config.vector_store, "entity_description")
         embedding_store.connect()

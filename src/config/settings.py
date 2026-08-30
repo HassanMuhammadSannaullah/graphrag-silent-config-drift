@@ -100,6 +100,11 @@ FAIR_BASELINE_MAX_CONTEXT_CHARS = int(os.getenv("FAIR_BASELINE_MAX_CONTEXT_CHARS
 FAIR_BASELINE_MAX_ANSWER_TOKENS = int(os.getenv("FAIR_BASELINE_MAX_ANSWER_TOKENS", "128"))
 GRAPHRAG_CHUNK_SIZE = int(os.getenv("GRAPHRAG_CHUNK_SIZE", "300"))
 GRAPHRAG_CHUNK_OVERLAP = int(os.getenv("GRAPHRAG_CHUNK_OVERLAP", "0"))
+# Leiden hierarchical clustering cap. Higher values produce fewer, larger
+# communities at every level, which directly reduces how many community-report
+# LLM calls indexing has to make (GRAPHRAG_LOCAL_REPORT_COMMUNITY_LEVEL below
+# already discards levels beyond 2 at query time regardless).
+GRAPHRAG_MAX_CLUSTER_SIZE = int(os.getenv("GRAPHRAG_MAX_CLUSTER_SIZE", "16"))
 GRAPHRAG_CONCURRENT_REQUESTS = max(1, _env_int("GRAPHRAG_CONCURRENT_REQUESTS", "1"))
 DEFAULT_GRAPHRAG_CONCURRENT_REQUESTS = GRAPHRAG_CONCURRENT_REQUESTS
 GRAPHRAG_INDEX_TIMEOUT_SECONDS = int(os.getenv("GRAPHRAG_INDEX_TIMEOUT_SECONDS", "21600"))

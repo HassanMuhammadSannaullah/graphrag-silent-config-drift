@@ -1,0 +1,62 @@
+\section{Approach}
+\label{sec:approach}
+
+This section describes the two retrieval-augmented generation systems compared in this thesis, the architecture shared between them, and a closed-book control that removes retrieval entirely. A language model's parameters encode a fixed, static view of whatever it was trained on; RAG addresses this by conditioning generation on documents retrieved from an external corpus at inference time \citep{lewis2020rag}. Flat retrieval, dense or lexical, ranks each document independently of the others, which is a structural weakness when an answer requires combining facts stated in two different documents: if both are not highly ranked for the same query, retrieval can fail even though every fact it needed is present somewhere in the corpus. Graph-structured retrieval addresses this differently, by first extracting an explicit graph of entities and relationships from the corpus, so that two facts sharing an entity are directly linked rather than merely co-occurring in similarly worded passages.
+
+Both systems in this thesis are built on top of the same corpus preparation step: each HybridQA question is paired with its source table and the passages linked from that table, and this pairing is chunked identically for both systems (Section~\ref{sec:experimental-setup}), so any later difference in behaviour comes from what each system does with the same input units, not from different input granularity. Writing $D$ for the shared corpus of index units, the chunked table-and-passage text described above prior to any embedding or graph extraction, $q$ for a question, and $a$ for the model's predicted answer, the baseline pipeline is
+\begin{equation}
+a = \mathrm{LLM}\big(q,\ \mathrm{Rerank}(\mathrm{Fuse}(\mathrm{Dense}(q,D), \mathrm{BM25}(q,D)))\big),
+\end{equation}
+while GraphRAG separates index construction from query-time retrieval,
+\begin{align}
+G &= \mathrm{GraphRAG\text{-}Index}(D;\ M_{\mathrm{idx}}), \\
+a &= \mathrm{LLM}\big(q,\ \mathrm{LocalSearch}(q, G);\ M_{\mathrm{gen}}\big),
+\end{align}
+where $M_{\mathrm{idx}}$ is the model used to extract entities, relationships, and community reports during indexing, and $M_{\mathrm{gen}}$ is the model used to answer the query. In the main experiment (Section~\ref{sec:main-results}) these are the same model; in the ablation (Section~\ref{sec:ablation-results}) they are deliberately set to differ, isolating the effect of each role independently. Table~\ref{tab:pipeline-stages} summarises which stages the two systems share.
+
+\begin{table}[H]
+\centering
+\caption{Pipeline stages, shared and system-specific.}
+\label{tab:pipeline-stages}
+\small
+\begin{tabular}{lll}
+\toprule
+Stage & Baseline & GraphRAG \\
+\midrule
+Corpus loading/chunking & \multicolumn{2}{c}{Shared} \\
+Index construction & Dense + BM25 & Graph + communities \\
+Per-query retrieval & Fusion + re-rank & Local search on graph \\
+Answer generation & \multicolumn{2}{c}{Same model client} \\
+Prediction \& scoring & \multicolumn{2}{c}{Shared schema/evaluator} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Baseline Hybrid Retrieval Pipeline}
+\label{sec:baseline-pipeline}
+
+Building the baseline's index means embedding $D$, not redefining it: every index unit in the shared corpus is embedded once with the corpus's embedding model, and $D$ itself is unchanged by this step, only represented differently for search. When concurrent embedding requests are allowed, batches are embedded in parallel, which affects wall-clock indexing time only. The resulting vectors are L2-normalised and loaded into a flat FAISS index \citep{johnson2019faiss}, so inner-product search behaves as cosine similarity. The same units are tokenised and indexed with BM25 \citep{robertson2009bm25}, giving a lexical index queryable independently of the dense one.
+
+At query time, $\mathrm{Dense}(q,D)$ and $\mathrm{BM25}(q,D)$ each return a ranked candidate list; $\mathrm{Fuse}$ combines them with reciprocal rank fusion \citep{cormack2009rrf}, summing, for each document, one over a constant plus its rank in every list it appears in. This rewards a document for ranking well in either view of the question without normalising the two retrievers' differently scaled raw scores against each other. $\mathrm{Rerank}$ then scores the fused shortlist with a cross-encoder that reads the question and each passage jointly \citep{nogueira2019passage}, a stronger but more expensive relevance judgment than either retriever produces alone, keeping only the top-scoring passages.
+
+The retained passages are concatenated into a single context block, most relevant first, each labelled with its rank, document identifier, and source type. The generation model is instructed to answer using only that context, return the shortest possible exact answer, state that the evidence is insufficient rather than guess, and avoid markdown or citation formatting. A failure at any stage for a given question is recorded as a failed prediction rather than aborting the batch.
+
+\subsection{GraphRAG Pipeline}
+\label{sec:graphrag-pipeline}
+
+GraphRAG is used through its packaged indexing and query engine \citep{edge2024graphrag} rather than reimplemented; the code written for this thesis prepares its input, generates its configuration, drives indexing, and adapts its query-time output into the same prediction format the baseline uses.
+
+\paragraph{Indexing.} Each index unit is written to the workspace with a metadata header carrying the same document identifier used elsewhere, so a graph-level text unit can be traced back to its source. The model $M_{\mathrm{idx}}$ extracts entities and relationships from each unit; the resulting graph is partitioned into hierarchical communities with the Leiden algorithm \citep{traag2019leiden}, chosen because it guarantees every returned community is internally connected, unlike its predecessor, the Louvain algorithm. $M_{\mathrm{idx}}$ then writes a natural-language report summarising each community. This thesis's code configures and launches GraphRAG's own indexing engine and reads back its output tables (entities, relationships, communities, community reports) and its vector store of entity-description embeddings; it does not reimplement extraction or clustering.
+
+\paragraph{Query-time local search.} GraphRAG's local search retrieves the entities, relationships, and source text most relevant to a specific question, in contrast to global search, which reasons over corpus-wide community reports and is better suited to broad, thematic queries; local search is the only method used here, since HybridQA questions are narrow fact-lookup questions. The indexed tables are loaded back and used to build a local-search engine configured with context-builder parameters controlling how the token budget is split between community reports and source text, and how many top-matching entities and relationships are retrieved. Each question is answered by $M_{\mathrm{gen}}$ with a single call into this engine, which returns a response and the context assembled to produce it; both are repackaged into the prediction format shared with the baseline. Because indexing is expensive and time consuming, repeated queries against an unchanged index, method, response instruction, context budget, and generation model are served from a local cache.
+
+One prompt is overwritten specifically for this thesis, for local and basic search: the model is instructed to answer strictly from the supplied data tables, copy exact values for direct lookups, keep the answer short, avoid markdown, citations, or commentary, and say plainly that it does not know when the tables do not support an answer. This instruction applies only at query time; the prompts used during indexing for extraction, description summarisation, and community-report generation are left at GraphRAG's defaults, unmodified by this project. This distinction matters in Section~\ref{sec:citation-leakage}: the citation-suppressing instruction only ever applies to $M_{\mathrm{gen}}$, never to whatever produced the graph content it reads.
+
+\subsection{Answer Generation and Evaluation Harness}
+\label{sec:answer-generation}
+
+Both systems call through the same underlying model client, which applies one accommodation uniformly: for model families whose provider default is an internal reasoning mode running before the visible answer, that mode is explicitly disabled on every call, since otherwise the short-answer instruction would be meaningless. Every generation call is cached on disk, keyed on the backend, model, decoding parameters, and exact prompt text.
+
+Regardless of system, a prediction is stored as the same record: a question identifier, system name, predicted answer, retrieved context items, latency, and an error field populated only on failure. This shared schema lets one evaluator score both systems without depending on how either retrieves evidence, so a measured difference between them (Section~\ref{sec:experiment}) reflects the systems themselves, not the way they were scored.
+
+A third condition, used only as a control (Section~\ref{sec:closed-book}), removes retrieval entirely: the generation model receives the question alone, with no retrieved context, and is instructed identically to give the shortest exact answer or state that the evidence is insufficient. This establishes how much of either system's accuracy could already come from the model's parametric knowledge rather than from retrieval.
