@@ -1,446 +1,115 @@
-# RAG vs GraphRAG Benchmark Framework
+# Silent Configuration Drift in GraphRAG
 
-This project runs a thesis benchmark comparing:
+Code for the article **"Silent Configuration Drift in GraphRAG: A Fail-Open Prompt Fallback Disables Output-Policy Controls Without Warning"** (H. Muhammad, G. Fleury Soares, R. Chelouah; ETIS Laboratory, CY Cergy Paris Université, ENSEA).
 
-- a standard hybrid RAG baseline
-- Microsoft GraphRAG
-- three local open-source instruction models
-- the HybridQA dev dataset
+The study compares a hybrid dense/sparse RAG baseline with GraphRAG 3.0.9 (local search) on 200 HybridQA questions, with four open-weight models served through OpenRouter (gpt-oss-20b, gpt-oss-120b, nemotron-3-nano, nemotron-3-super), each used both to build the GraphRAG index and to generate answers. It documents four silent configuration failures found in this pipeline:
 
-The main full experiment config is:
+| | Failure | Where in this repository |
+|---|---|---|
+| F1 | GraphRAG silently falls back to its default query prompt when the configured prompt file does not resolve | prompt path written by `src/graphrag_system/`; library check in `replay/demonstrate_prompt_fallback.py` |
+| F2 | gpt-oss reasoning exhausts the baseline's 128-token answer cap, returning empty answers without an error | `max_answer_tokens` in `configs/hybridqa_openrouter_200q_4models_gptoss_nemotron.json`, used by `src/benchmark/baseline_rag.py`; rerun in `replay/baseline_budget_rerun.py` |
+| F3 | The pipeline's query cache for GraphRAG is keyed without the prompt text | `src/benchmark/graphrag_pipeline.py` |
+| F4 | The serving provider and request payloads were not logged | `src/utils/model_client.py`; full logging in `replay/` |
 
-```text
-configs/hybridqa_full_3_models.json
-```
+## Data and results
 
-The safest way to start is: install environment -> start the local model API -> run a tiny smoke test -> run the full experiment.
+All results reported in the article (logged predictions with their full retrieved contexts, GraphRAG index tables, settings and prompts, the replay and rerun calls with costs and serving providers, and the analysis outputs) are archived on Zenodo: **DOI to be added**. API keys, language-model caches and vector stores are not included.
 
-## 1. Install The Environment
+Unpack the archive into the root of this repository. It creates `results/experiments/` and `results/analysis/`, which is the layout every script below expects.
 
-Open PowerShell in the project root. For example, change into the folder that contains this `README.md` file:
-
-```powershell
-cd "C:\path\to\thesis-rag-graphrag"
-```
-
-Create or activate the local virtual environment. If `.venv` already exists, activate it:
-
-```powershell
-.\.venv\Scripts\Activate.ps1
-```
-
-If activation is blocked by PowerShell policy, use the venv Python directly in commands:
-
-```powershell
-.\.venv\Scripts\python.exe --version
-```
-
-Install GPU PyTorch first, then the project requirements:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-gpu-cu128.txt
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-```
-
-Verify that the environment sees CUDA:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\check_environment.py
-```
-
-Look for:
+## Repository layout
 
 ```text
-"torch_cuda_available": true
+src/                 pipeline: baseline, GraphRAG wrapper, model client, evaluation (scoring code used for every number)
+scripts/             running the experiments and the original analyses
+configs/             the two experiment configurations of the article and two generic examples
+docs/                notes on the benchmark framework
+data/prepared/       the prepared 200-question HybridQA subset (questions, documents, index units)
+replay/              controlled replay, budget-matched baseline rerun, GraphRAG library check
+results/analysis/    analysis scripts that produce the article's tables and numbers
 ```
 
-or:
+## Installation
 
-```text
-"cuda_available": true
+Python 3.12. The pinned versions are those used in the article (`graphrag` 3.0.9, `openai` 2.33.0).
+
+```bash
+python -m venv .venv
+.venv/Scripts/python -m pip install -r requirements.txt      # Linux/macOS: .venv/bin/python
 ```
 
-If CUDA is false, the local server will run on CPU and the experiment will be extremely slow.
+`requirements-gpu-cu128.txt` is only needed to run local models on a GPU; the article used hosted models only.
 
-## 2. Start The Local Model API
+## Reproducing the article
 
-Open **Terminal 1** and run:
+Commands are run from the repository root with `PYTHONPATH=.` so that `src` can be imported. Steps 1 and 2 call paid APIs; steps 3 to 5 call the API only where marked; step 6 is offline.
 
-```powershell
-.\.venv\Scripts\python.exe scripts\local_openai_server.py
+**1. Original runs (main experiment and ablation).** Set `OPENROUTER_API_KEY` in the environment, then:
+
+```bash
+python scripts/run_experiment_matrix.py --matrix configs/hybridqa_openrouter_200q_4models_gptoss_nemotron.json
+python scripts/run_experiment_matrix.py --matrix configs/hybridqa_openrouter_200q_ablation_index_vs_generation.json
 ```
 
-Leave this terminal open. It is the local OpenAI-compatible model server.
+Building the four GraphRAG indexes consumes 37 to 102 million tokens each. The archived outputs make this step unnecessary for the analyses below. Note that these runs reproduce the original pipeline, including failures F1 to F4 (see Known issues).
 
-The experiment code talks to it at:
+**2. Controlled replay (paid API).** Re-sends every logged GraphRAG context to its generation model under the article's prompt and GraphRAG's default prompt, bypassing the engine and the cache. The key is read from a file, never from the command line:
 
-```text
-http://127.0.0.1:8001/v1
+```bash
+python replay/replay_contexts.py --key-file PATH --out-dir results/experiments/hybridqa_openrouter_200q_replay/full_run_1 \
+    --prompts custom default --repeats 1 --max-cost 5 --workers 24
+# second pass: same command with --out-dir .../full_run_2 --first-repeat 2 --repeats 2
+python replay/score_replay.py . original                      # validation: re-scores the original answers
+python replay/score_replay.py . results/experiments/hybridqa_openrouter_200q_replay/full_run_1
 ```
 
-In another terminal, you can check the server:
+A full pass is 6,400 calls and cost about US$2.1 with the pinned providers recorded in the archive.
 
-```powershell
-Invoke-RestMethod http://127.0.0.1:8001/health | ConvertTo-Json
+**3. Budget-matched baseline rerun (paid API).**
+
+```bash
+python replay/baseline_budget_rerun.py --key-file PATH --out-dir results/experiments/hybridqa_openrouter_200q_baseline_budget/full_run_1
+python replay/score_baseline.py . results/experiments/hybridqa_openrouter_200q_baseline_budget/full_run_1
 ```
 
-You want to see:
+**4. GraphRAG library check (offline, no API key).** Loads a copy of a workspace with the installed `graphrag` package and records which prompt a local-search engine actually holds after a working-directory change, a misspelt path and a deleted prompt file:
 
-```text
-"device": "cuda"
+```bash
+python replay/demonstrate_prompt_fallback.py results/experiments/hybridqa_openrouter_200q_4models_gptoss_nemotron/gpt_oss_20b/graphrag_workspace OUT_DIR
 ```
 
-If the device is `cpu`, stop the server, check the venv and CUDA PyTorch installation, then start the server again.
+**5. Detection of the fallback in the original answers (offline).** `replay/default_prompt_signature.py`, `replay/offline_other_runs.py`, `replay/citation_rates.py` and `replay/compare_original.py`.
 
-## 3. Run The Local Smoke Test First
+**6. Analyses and tables (offline).**
 
-Open **Terminal 2** in the project root.
+| Script | Produces |
+|---|---|
+| `results/analysis/analyze_replay.py . results/analysis/replay_analysis.json` | prompt effect, citation matrix, matched vs. mismatched, answer outcomes |
+| `results/analysis/make_replay_tables.py results/analysis/replay_analysis.json OUT_DIR` | LaTeX tables of the replay |
+| `results/analysis/analyze_replay_passes.py . OUT_JSON RUN_DIR [RUN_DIR ...]` | second pass, per-index and per-generator contrasts, pairing interaction, agreement between passes |
+| `results/analysis/make_contrast_table.py OUT_JSON OUT_TEX` | within-index and within-generator contrast table |
+| `results/analysis/analyze_baseline_budget.py . [full_run_1 or full_run_2]` | baseline rerun table and paired bootstrap |
+| `results/analysis/analyze_reviewer1_citation_mechanism.py . OUT_DIR` | resolution of cited record identifiers against the context and the index |
+| `results/analysis/analyze_reviewer2.py . . OUT_DIR`, `analyze_reviewer2_filter_residuals.py`, `analyze_reviewer2_execution_paths.py` | output-filter residue, execution-path and empty-answer checks |
+| `results/analysis/analyze_reviewer3*.py` | baseline settings, context and answer budgets, context groups |
 
-List the local smoke runs:
+All scoring goes through `src/evaluation/`, the code that produced the published numbers, and the bootstrap uses seed 12345 with 5,000 resamples.
 
-```powershell
-.\.venv\Scripts\python.exe scripts\run_experiment_matrix.py --matrix configs\hybridqa_full_3_models_smoke_local.json --list
-```
+## Known issues (kept as they ran)
 
-Run only Qwen first:
+This repository is the code that produced the article's runs, so the failures it documents are left in place rather than fixed silently:
 
-```powershell
-.\.venv\Scripts\python.exe scripts\run_experiment_matrix.py --matrix configs\hybridqa_full_3_models_smoke_local.json --run-id qwen_2_5_7b_smoke1_local
-```
+- **F1.** The local-search prompt is configured by a relative path. GraphRAG 3.0.9 resolves it against the process's working directory and, if no file is found, uses its built-in default prompt without an error or log record. Resolve prompt paths against the workspace (or make them absolute) and verify the effective prompt's hash before answering.
+- **F2.** The baseline caps answers at 128 tokens, which reasoning models can consume entirely. Treat empty or length-stopped answers as failures and give reasoning models a budget that includes their reasoning.
+- **F3.** The query cache key does not include the prompt text, the index contents or the decoding settings. Include a hash of all three, and bypass the cache in control runs.
+- **F4.** The original runs did not log the serving provider, request payloads, token usage or finish reasons. The replay scripts log all of these per call.
 
-If that works, run the full 3-model smoke:
+The article's checklist (Table 12) lists these practices in full.
 
-```powershell
-.\.venv\Scripts\python.exe scripts\run_experiment_matrix.py --matrix configs\hybridqa_full_3_models_smoke_local.json
-```
+## Versions
 
-The smoke config is intentionally tiny:
+The original runs used commit `7794bd4` with working-tree changes, including the query cache, that were committed as `1f6bcb1`. The replay, rerun, library check and analysis scripts were added afterwards without changing the pipeline code.
 
-```text
-dataset.limit = 1
-dataset.max_passages = 2
-baseline.top_k = 2
-```
+## License
 
-It proves the pipeline runs. It does not prove final answer quality.
-
-During local runs, the code now performs a preflight check. If the local server is not running, it stops before indexing and prints a message telling you to run:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\local_openai_server.py
-```
-
-If the server reports CUDA, you will see a message like:
-
-```text
-Local model API preflight OK: server is running on GPU (cuda)
-```
-
-## 4. Run The Full Local Experiment
-
-Only run the full experiment after the local smoke test succeeds.
-
-List the full runs:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\run_experiment_matrix.py --matrix configs\hybridqa_full_3_models.json --list
-```
-
-Run the full experiment:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\run_experiment_matrix.py --matrix configs\hybridqa_full_3_models.json
-```
-
-This runs:
-
-- `mistralai/Mistral-7B-Instruct-v0.3`
-- `Qwen/Qwen2.5-7B-Instruct`
-- `HuggingFaceH4/zephyr-7b-beta`
-- baseline hybrid RAG
-- GraphRAG indexing and querying
-- full HybridQA dev with `limit: null`
-
-The full output report is:
-
-```text
-results/experiments/hybridqa_full_3_models/model_comparison_report.md
-```
-
-You can also run only one full model:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\run_experiment_matrix.py --matrix configs\hybridqa_full_3_models.json --run-id qwen_2_5_7b_full_hybridqa_dev
-```
-
-## 5. What To Watch During The Full Run
-
-Keep Terminal 1 visible. It shows the local model server activity.
-
-Important signs:
-
-- `Loading generation model: ... on cuda` means the model is loading on GPU.
-- `Loading embedding model: ... on cuda` means embeddings are on GPU.
-- GraphRAG `extract_graph` can be very slow. This is expected because it calls the LLM many times to extract entities and relationships.
-- If the server says CPU, stop and fix CUDA before running the full experiment.
-- If the benchmark stops with a local API preflight error, the server was not reachable. Start Terminal 1 again and rerun.
-
-## 6. Download Data And Models Only
-
-To prepare files without running the benchmark:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\run_experiment_matrix.py --matrix configs\hybridqa_full_3_models.json --download-only
-```
-
-This downloads or checks:
-
-- HybridQA raw files under `data/raw/hybridqa/`
-- Hugging Face models under `local_models/`
-
-## 7. OpenRouter Smoke Test
-
-OpenRouter is optional. Use it when you want to test the API path without running local models.
-
-The OpenRouter smoke config is:
-
-```text
-configs/hybridqa_openrouter_smoke3_models.json
-```
-
-It uses:
-
-- `https://openrouter.ai/api/v1`
-- `OPENROUTER_API_KEY` from your environment
-- `openai/text-embedding-3-small` for embeddings
-
-Set the key in PowerShell:
-
-```powershell
-$env:OPENROUTER_API_KEY="your_openrouter_key_here"
-```
-
-Run one OpenRouter smoke model:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\run_experiment_matrix.py --matrix configs\hybridqa_openrouter_smoke3_models.json --run-id qwen_2_5_7b_smoke1_openrouter
-```
-
-Run all OpenRouter smoke rows:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\run_experiment_matrix.py --matrix configs\hybridqa_openrouter_smoke3_models.json
-```
-
-Do not put the OpenRouter key directly in JSON. The config uses:
-
-```json
-"api_key_env": "OPENROUTER_API_KEY"
-```
-
-GraphRAG may write the resolved key into a generated workspace `.env` file under `results/`, but `results/` is ignored by git.
-
-## 8. Running The Full Experiment With OpenRouter
-
-The full local config can be adapted to OpenRouter by changing the `models` block in a copy of:
-
-```text
-configs/hybridqa_full_3_models.json
-```
-
-Example:
-
-```json
-"models": {
-  "backend": "local_openai",
-  "base_url": "https://openrouter.ai/api/v1",
-  "api_key_env": "OPENROUTER_API_KEY",
-  "auto_download": false,
-  "generation_model": "qwen/qwen-2.5-7b-instruct",
-  "embedding_model": "openai/text-embedding-3-small",
-  "embedding_dimension": 1536,
-  "graphrag_index_model": "qwen/qwen-2.5-7b-instruct"
-}
-```
-
-Then change each experiment row to OpenRouter model names. For example:
-
-```json
-"models": {
-  "generation_model": "mistralai/mistral-small-3.2-24b-instruct",
-  "graphrag_index_model": "mistralai/mistral-small-3.2-24b-instruct"
-}
-```
-
-Important: full GraphRAG on OpenRouter can cost real money because `extract_graph` sends many LLM calls. Use the OpenRouter smoke first.
-
-## 9. Important Config Knobs
-
-These are the most common settings to change.
-
-### Dataset Size
-
-```json
-"dataset": {
-  "limit": 1,
-  "max_passages": 2
-}
-```
-
-- `limit`: number of HybridQA questions.
-- `null`: full dev split.
-- `1` or `3`: smoke test.
-- `max_passages`: maximum linked passages per question/table.
-- Smaller values run faster but can remove evidence needed to answer.
-
-For a more meaningful local smoke:
-
-```json
-"limit": 3,
-"max_passages": 10
-```
-
-### Retrieval Size
-
-```json
-"baseline": {
-  "top_k": 8,
-  "dense_top_k": 30,
-  "lexical_top_k": 30
-}
-```
-
-- `top_k`: final contexts passed to the answer model.
-- `dense_top_k`: dense retrieval candidates.
-- `lexical_top_k`: BM25 candidates.
-- Larger values improve recall but cost more time.
-
-For tiny smoke tests, `top_k: 2` is okay. For quality checks, use at least `top_k: 5`.
-
-### GraphRAG Rebuild
-
-```json
-"graphrag": {
-  "force_rebuild": true
-}
-```
-
-- `true`: rebuild the GraphRAG index from scratch.
-- `false`: reuse an existing index when possible.
-
-Use `true` when changing input data, model, embeddings, or GraphRAG settings. Use `false` when rerunning the same workspace to save time.
-
-### Parallelism
-
-```json
-"parallelism": {
-  "embedding_concurrent_requests": 1,
-  "retrieval_concurrent_requests": 1,
-  "evaluation_concurrent_requests": 1,
-  "graphrag_concurrent_requests": 1
-}
-```
-
-Keep all values at `1` on a single local GPU.
-
-If using a multi-GPU server or hosted API and you know it can handle concurrency, you can use:
-
-```json
-"parallelism": {
-  "llm_concurrent_requests": 4
-}
-```
-
-Use higher values carefully. GraphRAG can send many requests.
-
-## 10. Output Files
-
-Each run writes:
-
-- `benchmark_config.json`
-- `canonical_documents.jsonl`
-- `index_units.jsonl`
-- `questions.jsonl`
-- `predictions.jsonl`
-- one folder per system
-- `benchmark_summary.json`
-- `comparison_summary.json`
-- `comparison_report.md`
-
-For the local smoke, check:
-
-```text
-results/experiments/hybridqa_full_3_models_smoke_local/
-```
-
-For the full local run, check:
-
-```text
-results/experiments/hybridqa_full_3_models/
-```
-
-## 11. Common Problems
-
-### The run stops before indexing
-
-The local API preflight failed. Start the local server in Terminal 1:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\local_openai_server.py
-```
-
-Then rerun the experiment in Terminal 2.
-
-### The server reports CPU
-
-The local environment is not using CUDA PyTorch. Reinstall:
-
-```powershell
-.\.venv\Scripts\python.exe -m pip install -r requirements-gpu-cu128.txt
-```
-
-Then check:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\check_environment.py
-```
-
-### Smoke metrics are zero
-
-This can be normal. The smallest smoke uses only 1 question and 2 passages, so it may exclude the evidence passage needed to answer. The smoke proves that the pipeline works; it does not measure final quality.
-
-### GraphRAG `extract_graph` is slow
-
-This is expected. GraphRAG indexing calls the LLM repeatedly to extract entities and relationships from text chunks. Full runs can take a long time on a single laptop GPU.
-
-## 12. Project Entry Points
-
-Run one config:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\run_benchmark.py --config configs\benchmark.example.json
-```
-
-Run a matrix:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\run_experiment_matrix.py --matrix configs\benchmark_matrix.example.json
-```
-
-Start the local model API:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\local_openai_server.py
-```
-
-Check the environment:
-
-```powershell
-.\.venv\Scripts\python.exe scripts\check_environment.py
-```
-
-More framework details are in:
-
-```text
-docs/standard_benchmark_framework.md
-```
+Code: MIT (see `LICENSE`). HybridQA is distributed by its authors under its own license (https://hybridqa.github.io/).

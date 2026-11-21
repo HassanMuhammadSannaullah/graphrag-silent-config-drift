@@ -29,7 +29,11 @@ data/compliance/
 
 # Generated experiment state
 cache/
-results/
+# results come from the Zenodo archive; only the analysis scripts are versioned here
+results/*
+!results/analysis/
+results/analysis/*
+!results/analysis/*.py
 local_models/
 graphrag_workspace/
 

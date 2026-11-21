@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+message: "If you use this code, please cite the article."
+title: "Silent Configuration Drift in GraphRAG: code and analysis scripts"
+type: software
+license: MIT
+version: 1.0.0
+repository-code: "https://github.com/HassanMuhammadSannaullah/thesis-rag-graphrag"
+authors:
+  - family-names: Muhammad
+    given-names: Hassan
+    affiliation: "ETIS Laboratory, CY Cergy Paris Université, ENSEA"
+  - family-names: Fleury Soares
+    given-names: Gustavo
+    affiliation: "ETIS Laboratory, CY Cergy Paris Université, ENSEA"
+  - family-names: Chelouah
+    given-names: Rachid
+    affiliation: "ETIS Laboratory, CY Cergy Paris Université, ENSEA"
+keywords:
+  - GraphRAG
+  - retrieval-augmented generation
+  - configuration drift
+  - reproducibility
+preferred-citation:
+  type: article
+  title: "Silent Configuration Drift in GraphRAG: A Fail-Open Prompt Fallback Disables Output-Policy Controls Without Warning"
+  authors:
+    - family-names: Muhammad
+      given-names: Hassan
+    - family-names: Fleury Soares
+      given-names: Gustavo
+    - family-names: Chelouah
+      given-names: Rachid
+  journal: "Electronics"
+  year: 2026
