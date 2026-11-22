@@ -4,7 +4,7 @@ title: "Silent Configuration Drift in GraphRAG: code and analysis scripts"
 type: software
 license: MIT
 version: 1.0.0
-repository-code: "https://github.com/HassanMuhammadSannaullah/thesis-rag-graphrag"
+repository-code: "https://github.com/HassanMuhammadSannaullah/graphrag-silent-config-drift"
 authors:
   - family-names: Muhammad
     given-names: Hassan
