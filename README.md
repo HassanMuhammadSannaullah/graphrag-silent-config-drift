@@ -13,7 +13,7 @@ The study compares a hybrid dense/sparse RAG baseline with GraphRAG 3.0.9 (local
 
 ## Data and results
 
-All results reported in the article (logged predictions with their full retrieved contexts, GraphRAG index tables, settings and prompts, the replay and rerun calls with costs and serving providers, and the analysis outputs) are archived on Zenodo: [10.5281/zenodo.24436067](https://doi.org/10.5281/zenodo.24436067), together with release v1.0 of this repository. API keys, language-model caches and vector stores are not included.
+All results reported in the article (logged predictions with their full retrieved contexts, GraphRAG index tables, settings and prompts, the replay and rerun calls with costs and serving providers, and the analysis outputs) are archived on Zenodo: [10.5281/zenodo.24436066](https://doi.org/10.5281/zenodo.24436066) (concept DOI, always the latest version; v1.1 adds `results/RUN_MANIFEST.md`, which maps each folder to the original runs, the replay passes and the baseline reruns), together with release v1.0 of this repository. API keys, language-model caches and vector stores are not included.
 
 Unpack the archive into the root of this repository. It creates `results/experiments/` and `results/analysis/`, which is the layout every script below expects.
 
